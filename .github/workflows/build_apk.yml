@@ -1,4 +1,4 @@
-name: Build Signed Android APK (Flutter)
+name: Build Signed Android APK (Capacitor)
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
 
 jobs:
   build_apk:
-    name: Build & Sign Remote2 APK
+    name: Build & Sign My App APK
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -16,36 +16,141 @@ jobs:
       - name: 1. Checkout Repository
         uses: actions/checkout@v4
 
-      - name: 2. Setup Java 17 (Temurin)
+      - name: 2. Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Flutter 3.24.0
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.24.0'
-          channel: 'stable'
-          cache: true
-
-      - name: 3. Prepare Flutter Android Project
+      - name: 3. Prepare Capacitor Android Project
+        env:
+          APP_NAME: "My App"
+          PACKAGE_ID: "com.zip2app.myapp"
+          NG_CLI_ANALYTICS: "false"
         run: |
-          flutter create . --platforms=android --org "com.vsmart" --project-name "remote2"
-          if [ -f android/app/build.gradle.kts ]; then
-            sed -i 's/applicationId = ".*"/applicationId = "com.vsmart.remote2"/' android/app/build.gradle.kts
-          elif [ -f android/app/build.gradle ]; then
-            sed -i 's/applicationId ".*"/applicationId "com.vsmart.remote2"/' android/app/build.gradle
-          fi
-          if [ -f android/app/src/main/AndroidManifest.xml ]; then
-            sed -i 's/android:label="[^"]*"/android:label="Remote2"/' android/app/src/main/AndroidManifest.xml
-            if ! grep -q "android.permission.INTERNET" android/app/src/main/AndroidManifest.xml; then
-              sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    <application|' android/app/src/main/AndroidManifest.xml
+          ROOT_DIR=$(pwd)
+          rm -rf "$ROOT_DIR/www"
+          mkdir -p "$ROOT_DIR/www"
+
+          PKG_FILE=$(find . -maxdepth 3 -path "./node_modules" -prune -o -path "./android" -prune -o -path "./www" -prune -o -path "./.git" -prune -o -path "./.github" -prune -o -name "package.json" -print | head -n 1)
+          if [ -n "$PKG_FILE" ]; then
+            APP_DIR=$(dirname "$PKG_FILE")
+            echo "Detected web build project at $APP_DIR/package.json"
+            cd "$APP_DIR"
+            node -e '
+              const fs = require("fs");
+              for (const cfg of ["vite.config.ts", "vite.config.js", "vite.config.mjs", "vite.config.mts"]) {
+                if (fs.existsSync(cfg)) {
+                  let text = fs.readFileSync(cfg, "utf8");
+                  if (/\bbase\s*:/.test(text)) {
+                    text = text.replace(/\bbase\s*:\s*['"][^'"]*['"]/g, "base: './'");
+                  } else if (text.includes("defineConfig({")) {
+                    text = text.replace("defineConfig({", "defineConfig({\n  base: './',");
+                  } else if (text.includes("export default {")) {
+                    text = text.replace("export default {", "export default {\n  base: './',");
+                  }
+                  fs.writeFileSync(cfg, text);
+                }
+              }
+            '
+            npm install --legacy-peer-deps
+            if grep -q '"@angular/cli"' package.json; then
+              echo "Detected Angular CLI project. Running ng build..."
+              npx ng build --base-href=./ || npm run build || true
+            else
+              echo "Detected Vite/bundler project. Running vite build..."
+              npx vite build --base=./ || npm run build || true
             fi
-            if ! grep -q "usesCleartextTraffic" android/app/src/main/AndroidManifest.xml; then
-              sed -i 's|<application |<application android:usesCleartextTraffic="true" |' android/app/src/main/AndroidManifest.xml
+
+            BUILT_INDEX=$(find dist build -maxdepth 3 -name "index.html" 2>/dev/null | head -n 1)
+            if [ -z "$BUILT_INDEX" ] && [ -d "out" ]; then
+              BUILT_INDEX=$(find out -maxdepth 3 -name "index.html" 2>/dev/null | head -n 1)
+            fi
+            if [ -z "$BUILT_INDEX" ]; then
+              BUILT_CSR=$(find dist build -maxdepth 3 -name "index.csr.html" 2>/dev/null | head -n 1)
+              if [ -n "$BUILT_CSR" ]; then
+                BUILT_CSR_DIR=$(dirname "$BUILT_CSR")
+                cp "$BUILT_CSR" "$BUILT_CSR_DIR/index.html"
+                BUILT_INDEX="$BUILT_CSR_DIR/index.html"
+              fi
+            fi
+
+            if [ -n "$BUILT_INDEX" ] && [ -f "$BUILT_INDEX" ]; then
+              echo "Copying compiled bundle from $(dirname "$BUILT_INDEX") into $ROOT_DIR/www/..."
+              cp -r "$(dirname "$BUILT_INDEX")"/* "$ROOT_DIR/www/"
+            else
+              echo "ERROR: Build completed but no index.html found under dist/ or build/. Aborting to prevent white-screen APK."
+              exit 1
+            fi
+
+            rm -rf node_modules package-lock.json capacitor.config.ts capacitor.config.json
+            cd "$ROOT_DIR"
+          else
+            echo "Detected plain HTML/CSS/JS project. Locating index.html..."
+            FOUND_INDEX=$(find . -maxdepth 3 -path "./www" -prune -o -path "./node_modules" -prune -o -path "./android" -prune -o -path "./.git" -prune -o -path "./.github" -prune -o -name "index.html" -print | head -n 1)
+            if [ -z "$FOUND_INDEX" ]; then
+              FOUND_INDEX=$(find . -maxdepth 3 -path "./www" -prune -o -path "./node_modules" -prune -o -path "./android" -prune -o -path "./.git" -prune -o -path "./.github" -prune -o \( -name "*.html" -o -name "*.htm" \) -print | head -n 1)
+            fi
+            if [ -z "$FOUND_INDEX" ]; then
+              echo "ERROR: No package.json or index.html found in repository."
+              exit 1
+            fi
+            SRC_DIR=$(dirname "$FOUND_INDEX")
+            echo "Copying static web app from $SRC_DIR into www/..."
+            if [ "$SRC_DIR" = "." ]; then
+              find . -maxdepth 1 -mindepth 1 ! -name '.github' ! -name '.git' ! -name 'www' ! -name 'node_modules' ! -name 'android' ! -name 'icon.png' ! -name 'package.json' ! -name 'package-lock.json' ! -name 'capacitor.config.*' -exec cp -r {} www/ \;
+            else
+              cp -r "$SRC_DIR"/. www/
+            fi
+            if [ ! -f "www/index.html" ] && [ -f "www/$(basename "$FOUND_INDEX")" ]; then
+              cp "www/$(basename "$FOUND_INDEX")" www/index.html
             fi
           fi
+
+          if [ ! -f "www/index.html" ]; then
+            echo "ERROR: www/index.html missing after build/copy."
+            exit 1
+          fi
+
+          sed -i 's|<base href="/">|<base href="./">|g; s|src="/|src="./|g; s|href="/|href="./|g' www/index.html
+          node -e 'const fs=require("fs");let h=fs.readFileSync("www/index.html","utf8");h=h.replace(new RegExp("(src|href)=\x27/(?!/)","g"),"$1=\x27./");fs.writeFileSync("www/index.html",h);'
+          ls -la www/index.html
+
+          echo "Isolating Capacitor dependencies in clean package.json..."
+          rm -rf node_modules package-lock.json capacitor.config.ts capacitor.config.json
+          cat << 'EOF' > package.json
+          {"name":"app","version":"1.0.0"}
+          EOF
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.zip2app.myapp",
+            "appName": "My App",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          EOF
+          npm install --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+
+          rm -rf android
+          npx cap add android
+
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
+              sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    <application|' "$MANIFEST"
+            fi
+            if ! grep -q "usesCleartextTraffic" "$MANIFEST"; then
+              sed -i 's|<application |<application android:usesCleartextTraffic="true" |' "$MANIFEST"
+            fi
+          fi
+
           if [ -f "icon.png" ]; then
             echo "Applying custom 512x512 icon.png to Android launcher mipmap folders..."
             rm -rf android/app/src/main/res/mipmap-anydpi-v26
@@ -56,16 +161,19 @@ jobs:
               fi
             done
           fi
-          flutter pub get
 
-      - name: 4. Compile & Sign Installable APK (Flutter Release)
+          npx cap sync android
+
+      - name: 4. Compile & Sign Installable APK (assembleDebug)
         run: |
-          flutter build apk --release
-          ls -lh build/app/outputs/flutter-apk/app-release.apk
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
 
       - name: 5. Upload Installable APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: installable-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 7

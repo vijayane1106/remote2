@@ -6,7 +6,6 @@
     "start": "ng serve",
     "dev": "cross-env ng serve --port=3000 --host=0.0.0.0 --allowed-hosts=true ${DISABLE_HMR:+--live-reload=false}",
     "build": "ng build",
-    "build:apk": "ng build --configuration apk && node scripts/build-apk-www.mjs",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "lint": "ng lint",
@@ -26,7 +25,6 @@
     "@angular/ssr": "^21.0.0",
     "@google/genai": "^2.4.0",
     "express": "^5.1.0",
-    "material-icons": "^1.13.14",
     "motion": "^12.23.24",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
