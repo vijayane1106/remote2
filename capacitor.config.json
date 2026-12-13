@@ -1,0 +1,13 @@
+{
+  "appId": "com.lanremote.tvcontrol",
+  "appName": "Wi-Fi TV Remote",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

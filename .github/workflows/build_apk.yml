@@ -1,0 +1,71 @@
+name: Build Signed Android APK (Flutter)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build_apk:
+    name: Build & Sign Remote2 APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: 1. Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: 2. Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter 3.24.0
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+          cache: true
+
+      - name: 3. Prepare Flutter Android Project
+        run: |
+          flutter create . --platforms=android --org "com.vsmart" --project-name "remote2"
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i 's/applicationId = ".*"/applicationId = "com.vsmart.remote2"/' android/app/build.gradle.kts
+          elif [ -f android/app/build.gradle ]; then
+            sed -i 's/applicationId ".*"/applicationId "com.vsmart.remote2"/' android/app/build.gradle
+          fi
+          if [ -f android/app/src/main/AndroidManifest.xml ]; then
+            sed -i 's/android:label="[^"]*"/android:label="Remote2"/' android/app/src/main/AndroidManifest.xml
+            if ! grep -q "android.permission.INTERNET" android/app/src/main/AndroidManifest.xml; then
+              sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    <application|' android/app/src/main/AndroidManifest.xml
+            fi
+            if ! grep -q "usesCleartextTraffic" android/app/src/main/AndroidManifest.xml; then
+              sed -i 's|<application |<application android:usesCleartextTraffic="true" |' android/app/src/main/AndroidManifest.xml
+            fi
+          fi
+          if [ -f "icon.png" ]; then
+            echo "Applying custom 512x512 icon.png to Android launcher mipmap folders..."
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
+            for dir in android/app/src/main/res/mipmap-*; do
+              if [ -d "$dir" ]; then
+                cp -f icon.png "$dir/ic_launcher.png"
+                cp -f icon.png "$dir/ic_launcher_round.png"
+              fi
+            done
+          fi
+          flutter pub get
+
+      - name: 4. Compile & Sign Installable APK (Flutter Release)
+        run: |
+          flutter build apk --release
+          ls -lh build/app/outputs/flutter-apk/app-release.apk
+
+      - name: 5. Upload Installable APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: installable-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 7

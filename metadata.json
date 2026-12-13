@@ -1,0 +1,8 @@
+{
+  "name": "LAN Remote Studio",
+  "description": "Offline Wi-Fi Smart TV Remote Control Studio with interactive local protocol simulator and complete Flutter (Dart) codebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

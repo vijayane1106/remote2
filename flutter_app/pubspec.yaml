@@ -1,0 +1,37 @@
+name: offline_tv_remote
+description: >
+  100% offline local Wi-Fi Smart TV Remote Control supporting Android TV / Google TV
+  (ADB over TCP & Remote v2), Samsung Tizen, and LG WebOS over local LAN sockets.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+  flutter: '>=3.22.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Local mDNS / Bonjour discovery (_androidtvremote2._tcp, _googlecast._tcp, _adb-tls-connect._tcp)
+  bonsoir: ^5.1.10
+
+  # Local WebSocket client for Samsung Tizen (ws://IP:8001) & LG WebOS (ws://IP:3000)
+  web_socket_channel: ^3.0.1
+
+  # Local persistence for paired TVs, client keys, and preferred protocol (no cloud)
+  shared_preferences: ^2.3.2
+
+  # Local Wi-Fi IPv4 address & subnet detection for manual fallback
+  network_info_plus: ^6.0.1
+
+  # Runtime permission prompts for Android 13+ Nearby Wi-Fi Devices / Location
+  permission_handler: ^11.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
