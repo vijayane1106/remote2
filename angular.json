@@ -56,6 +56,13 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "apk": {
+              "outputMode": "static",
+              "server": false,
+              "ssr": false,
+              "baseHref": "./",
+              "outputHashing": "none"
             }
           },
           "defaultConfiguration": "production"

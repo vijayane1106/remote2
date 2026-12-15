@@ -437,6 +437,58 @@ import {
             <p class="mt-2 text-xs text-red-600 dark:text-red-400" role="alert">{{ ipError() }}</p>
           }
         </form>
+
+        <!-- Clean APK-Ready ZIP Exports (Fixes "Flutter Demo" & Missing index.html Errors) -->
+        @if (wifiInfo()?.environmentMode !== 'nativeApk') {
+          <div
+            data-testid="apk-zip-export-card"
+            class="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-white/10 dark:bg-[#0B0E14]"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <mat-icon class="!text-[16px] text-emerald-600 dark:text-emerald-400">
+                  folder_zip
+                </mat-icon>
+                <span class="text-xs font-bold text-slate-900 dark:text-white">
+                  Zip-to-APK Export (Ready ZIPs)
+                </span>
+              </div>
+              <span class="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                Fixes Flutter Demo
+              </span>
+            </div>
+            <p class="mt-1 text-[11px] leading-snug text-slate-600 dark:text-slate-400">
+              Full workspace ZIP puts files in subfolders. Download the exact ZIP for your converter:
+            </p>
+            <div class="mt-2.5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                (click)="downloadApkZip('web')"
+                [disabled]="downloadingZip() !== null"
+                data-testid="download-web-zip-btn"
+                class="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-emerald-500/50 bg-emerald-50 px-2.5 py-2 text-[11px] font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
+              >
+                <mat-icon class="!text-[15px]">html</mat-icon>
+                <span>{{ downloadingZip() === 'web' ? 'Packing...' : 'Web APK ZIP' }}</span>
+              </button>
+              <button
+                type="button"
+                (click)="downloadApkZip('flutter')"
+                [disabled]="downloadingZip() !== null"
+                data-testid="download-flutter-zip-btn"
+                class="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-800 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-white/10 dark:bg-[#141A24] dark:text-slate-200 dark:hover:bg-[#1C2433]"
+              >
+                <mat-icon class="!text-[15px]">android</mat-icon>
+                <span>{{ downloadingZip() === 'flutter' ? 'Packing...' : 'Flutter APK ZIP' }}</span>
+              </button>
+            </div>
+            @if (zipDownloadStatus()) {
+              <p class="mt-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                {{ zipDownloadStatus() }}
+              </p>
+            }
+          </div>
+        }
       </div>
     </div>
   `,
@@ -462,6 +514,8 @@ export class DiscoveryModal {
   protected readonly ipError = signal<string | null>(null);
   protected readonly subnetError = signal<string | null>(null);
   protected readonly showIpHelp = signal<boolean>(false);
+  protected readonly downloadingZip = signal<'web' | 'flutter' | null>(null);
+  protected readonly zipDownloadStatus = signal<string | null>(null);
   protected readonly protocolList = Object.values(PROTOCOL_CATALOG);
 
   protected readonly manualForm = new FormGroup({
@@ -568,5 +622,40 @@ export class DiscoveryModal {
       isRemoteControllable: true,
       deviceCategory: 'tv',
     });
+  }
+
+  protected async downloadApkZip(kind: 'web' | 'flutter'): Promise<void> {
+    this.downloadingZip.set(kind);
+    this.zipDownloadStatus.set(null);
+    const endpoint = kind === 'web' ? '/api/apk/web-zip' : '/api/apk/flutter-zip';
+    const filename =
+      kind === 'web' ? 'wifi-tv-remote-web-apk.zip' : 'wifi-tv-remote-flutter-apk.zip';
+
+    try {
+      const resp = await fetch(endpoint);
+      if (!resp.ok) {
+        this.zipDownloadStatus.set('Failed to prepare ZIP archive. Refresh and try again.');
+        return;
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this.zipDownloadStatus.set(
+        kind === 'web'
+          ? `Downloaded ${filename} (index.html at ZIP root — upload to HTML Zip-to-APK).`
+          : `Downloaded ${filename} (pubspec.yaml + lib/main.dart at ZIP root — upload to Flutter APK builder).`,
+      );
+    } catch {
+      this.zipDownloadStatus.set('Could not download ZIP from current host.');
+    } finally {
+      this.downloadingZip.set(null);
+    }
   }
 }
